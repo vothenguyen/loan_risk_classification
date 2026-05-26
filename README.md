@@ -27,7 +27,7 @@ This project is a machine learning-based web application for predicting loan app
 1.  **Clone the repository** (if not already done).
 2.  **Install the required dependencies**. It is recommended to use a virtual environment.
     ```bash
-    pip install streamlit pandas numpy joblib scikit-learn xgboost
+    pip install streamlit pandas numpy joblib scikit-learn xgboost shap plotly
     ```
 3.  **Navigate to the project directory** containing `app.py`.
 4.  **Run the Streamlit app**:
