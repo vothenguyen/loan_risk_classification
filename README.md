@@ -5,21 +5,26 @@ This project is a machine learning-based web application for predicting loan app
 
 ## Features
 
-- **Interactive Dashboard**: Displays visualizations of average income by approval status and approval rates by loan purpose.
+- **Interactive Dashboard**: Displays visualizations of loan approval distribution, and approval rates by occupation status, product type, and loan intent.
 - **Real-time Prediction**: Users can input applicant details (age, income, employment, loan details, etc.) and get an instant approval prediction.
-- **Adjustable Approval Threshold**: An admin sidebar slider allows adjusting the probability threshold for loan approval, simulating different risk appetites.
-- **Automatic Feature Engineering**: The app automatically calculates derived features such as debt-to-income ratio, loan-to-income ratio, and risk flags.
+- **Automatic Feature Engineering**: The app automatically calculates derived features such as debt-to-income ratio, loan-to-income ratio, estimated monthly payment, total debt-to-credit score, and prior default flags.
 - **Data Preprocessing Integration**: The app loads a pre-trained preprocessor (ColumnTransformer) to scale and transform input data consistently with the training pipeline.
-- **Model Explainability**: Shows the probability score and provides basic advice based on key risk factors (e.g., high DTI).
+- **Model Explainability**: Shows the prediction probability and provides SHAP explainability visualization to understand feature contributions.
 
 ## Files in the Repository
 
 - `app.py`: Main Streamlit application file.
-- `xgboost_model.pkl`: Trained XGBoost model.
-- `preprocessor.pkl`: Fitted ColumnTransformer for data preprocessing (includes RobustScaler for income/loan/savings and StandardScaler for other features).
-- `sample_data.csv`: Sample dataset used for dashboard visualizations.
-- `data.ipynb`: Jupyter notebook detailing the exploratory data analysis, feature engineering, preprocessing, model training (SVM), and evaluation steps.
-- `report.md`: Summary report of the project (likely from the notebook).
+- `weight/best_xgboost_model.joblib`: Trained XGBoost model.
+- `weight/preprocessor.joblib`: Fitted ColumnTransformer for data preprocessing (includes RobustScaler for income/loan/savings and StandardScaler for other features).
+- `data/Loan_approval_data_2025.csv`: Main historical dataset used for dashboard visualizations.
+- `src/XGBoost_model.ipynb`: Jupyter notebook detailing XGBoost model training process.
+- `src/full_pipeline.ipynb`: Jupyter notebook showing the full preprocessing and training pipeline.
+- `src/processed_data.ipynb`: Jupyter notebook detailing data preprocessing steps.
+- `data/Train_Preprocessed_Dataset.csv`: Preprocessed training dataset.
+- `data/Test_Preprocessed_Dataset.csv`: Preprocessed test dataset.
+- `data/Full_Preprocessed_Dataset.csv`: Full preprocessed dataset.
+- `data/overview_dataset.md`: Overview of the dataset characteristics.
+- `logs/`: Directory containing user input logs (generated at runtime).
 - `Andrew-Ng-Machine-Learning-Notes-master/`: Supplementary educational material (not part of the core application).
 
 ## How to Run the Application
@@ -38,45 +43,59 @@ This project is a machine learning-based web application for predicting loan app
 
 ## How the Application Works
 
-1.  **Model and Preprocessor Loading**: The app loads the pre-trained XGBoost model and the preprocessor pipeline at startup (cached for efficiency).
-2.  **Dashboard Visualization**: Upon loading, it attempts to read `sample_data.csv` to generate two bar charts:
-    *   Average annual income for approved vs. rejected loans.
-    *   Approval rate percentage for each loan intent category.
-3.  **User Input Form**: The user fills out a form with the applicant's information.
+1.  **Model and Preprocessor Loading**: The app loads the pre-trained XGBoost model (`best_xgboost_model.joblib`) and the preprocessor pipeline (`preprocessor.joblib`) from the `weight/` directory at startup (cached for efficiency).
+2.  **Dashboard Visualization**: Upon loading, it reads `data/Loan_approval_data_2025.csv` to generate four visualizations:
+    *   Pie chart showing distribution of approved vs. rejected loans.
+    *   Grouped histogram showing approval rates by occupation status.
+    *   Grouped histogram showing approval rates by product type.
+    *   Grouped histogram showing approval rates by loan intent.
+3.  **User Input Form**: The user fills out a form with the applicant's information:
+    *   Demographics: Age, occupation status, years employed.
+    *   Loan details: Loan amount, loan term (months), product type, loan intent, interest rate.
+    *   Financials: Annual income, current debt, savings/assets, credit score, credit history length.
+    *   Credit history: Prior defaults, delinquencies (last 2 years), derogatory marks.
 4.  **Feature Engineering**: When the form is submitted, the app automatically calculates:
+    *   `has_prior_default` = 1 if (defaults_on_file == 1 or delinquencies_last_2yrs > 0) else 0
+    *   `estimated_monthly_payment` = (loan_amount * (1 + interest_rate / 100)) / loan_term_months
     *   `debt_to_income_ratio` = current_debt / annual_income
     *   `loan_to_income_ratio` = loan_amount / annual_income
-    *   Binary flags for high-risk DTI (>0.43) and prior defaults/delinquencies.
-    *   Estimated monthly payment and total debt-to-credit-score ratio.
-5.  **Preprocessing**: The input data (including engineered features) is one-hot encoded for categorical variables (occupation, product type, loan intent). It is then transformed using the loaded `preprocessor.pkl` to ensure scaling matches the training data.
-6.  **Prediction**: The preprocessed data is fed into the XGBoost model to obtain the probability of approval.
-7.  **Decision**: The probability is compared against the user-adjustable threshold (from the sidebar). If the probability meets or exceeds the threshold, the loan is predicted as approved; otherwise, it is rejected.
-8.  **Result Display**: The app shows the probability, the decision, and optionally, advice (e.g., to reduce debt if DTI is high).
+    *   `payment_to_income_ratio` = estimated_monthly_payment / (annual_income / 12)
+    *   `total_debt_to_credit_score` = current_debt / credit_score
+5.  **Preprocessing**: The input data (including engineered features) is formatted into a dictionary matching the expected features from the preprocessor. Categorical variables (occupation_status, product_type, loan_intent) are one-hot encoded. Missing columns are filled with 0, and the data is reordered to match the preprocessor's expectation. The data is then transformed using the loaded `preprocessor.joblib`.
+6.  **Prediction**: The preprocessed data is fed into the XGBoost model to obtain the probability of approval (class 1) and rejection (class 0). The final prediction uses the model's default threshold (0.5 probability).
+7.  **Result Display**: The app shows the probability, the decision (approved/rejected), and a SHAP waterfall plot explaining how each feature contributed to the prediction.
 
 ## Model Details
 
-*   **Algorithm**: XGBoost (specifically, `XGBClassifier` or similar, saved via `joblib`).
-*   **Training Data**: The model was trained on a preprocessed version of the loan approval dataset (as detailed in `data.ipynb`). Preprocessing steps included:
-    *   Dropping highly collinear features (`loan_to_income_ratio`, `payment_to_income_ratio`).
+*   **Algorithm**: XGBoost (`XGBClassifier`), saved via `joblib`.
+*   **Training Data**: The model was trained on a preprocessed version of the loan approval dataset (as detailed in `src/XGBoost_model.ipynb` and `src/full_pipeline.ipynb`). Preprocessing steps included:
+    *   Handling missing values and outliers.
     *   One-hot encoding categorical variables (`occupation_status`, `product_type`, `loan_intent`).
     *   Feature scaling using a `ColumnTransformer`:
         *   `RobustScaler` for `annual_income`, `loan_amount`, `savings_assets` (to handle outliers).
         *   `StandardScaler` for all other numerical features.
-*   **Performance**: According to the notebook (`data.ipynb`), an optimized SVM model achieved high performance (Accuracy ~0.91, ROC-AUC ~0.97). The XGBoost model deployed in the app is expected to have comparable or better performance.
+*   **Performance**: According to the notebooks (`src/XGBoost_model.ipynb`, `src/full_pipeline.ipynb`), the XGBoost model achieved high performance (Accuracy > 0.90, ROC-AUC > 0.95).
 
 ## Notes
 
-*   The `sample_data.csv` is used solely for the dashboard visualizations. If this file is missing, the app will show a warning but the prediction functionality will remain operational.
-*   The preprocessor expects specific column names and order. The app ensures compatibility by adding missing columns with default values (0) and reordering columns to match the preprocessor's expectation.
-*   The threshold slider in the sidebar allows administrators to simulate stricter or more lenient lending policies without retraining the model.
+*   The dashboard visualizations rely on `data/Loan_approval_data_2025.csv`. If this file is missing, the app will show an error in the dashboard section but the prediction functionality will remain operational.
+*   The preprocessor expects specific column names and order. The app ensures compatibility by:
+    *   Retrieving expected feature names from the preprocessor (via `feature_names_in_` or `get_feature_names_out`).
+    *   Initializing a user dictionary with all expected columns set to 0.
+    *   Filling in the user-provided values and one-hot encoded categorical features.
+    *   Reindexing the final data matrix to match the expected column order (filling missing columns with 0).
+*   The prediction uses the model's default probability threshold of 0.5. There is no user-adjustable threshold in the current implementation.
+*   User inputs (both raw and engineered features) are logged to `logs/user_inputs.log` for audit and debugging purposes.
 
 ## Future Improvements
 
-*   Add more detailed model explainability (e.g., SHAP values).
+*   Add more detailed model explainability (e.g., SHAP dependence plots, force plots).
 *   Implement user authentication and history tracking.
-*   Allow batch processing via file upload.
-*   Integrate with a database to store prediction logs for model monitoring.
-*   Deploy the application to a cloud platform (e.g., Streamlit Community Cloud, Heroku).
+*   Allow batch processing via file upload for multiple applications.
+*   Integrate with a database to store prediction logs for model monitoring and drift detection.
+*   Deploy the application to a cloud platform (e.g., Streamlit Community Cloud, Heroku, AWS).
+*   Add an adjustable threshold slider in the sidebar to simulate different risk appetites.
+*   Include additional model cards and datasheets for transparency.
 
 ---
 *Developed as part of a machine learning project at the University of Information Technology (UIT).*
