@@ -8,9 +8,6 @@ import logging
 # ==========================================
 # CẤU HÌNH LOGGING ĐỂ TRÁNH LẶP LOG
 # ==========================================
-import logging
-import os
-
 # 1. Đảm bảo thư mục logs tồn tại
 os.makedirs('logs', exist_ok=True)
 
